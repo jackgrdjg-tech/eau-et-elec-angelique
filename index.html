@@ -303,6 +303,36 @@
       margin-top: 6px;
     }
 
+    .ligne-barree td {
+      text-decoration: line-through;
+      color: #6b7280;
+      opacity: 0.75;
+    }
+    .ligne-modifiee td {
+      background-color: #fffbeb;
+    }
+    .ligne-supprimee td {
+      background-color: #fef2f2;
+    }
+    .etiquette-etat {
+      display: inline-block;
+      margin-top: 3px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .etat-modifie {
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+    }
+    .etat-supprime {
+      background: #fee2e2;
+      color: #991b1b;
+      border: 1px solid #fca5a5;
+    }
     .cache { display: none; }
     footer {
       text-align: center;
@@ -482,6 +512,7 @@
           <input type="email" id="champEmailLocataire" placeholder="Ex : angelique@exemple.fr">
         </div>
         <button id="btnMajTarifs" class="bouton-principal" type="button">Enregistrer les paramètres</button>
+        <button id="btnTesterEmail" class="bouton-secondaire" style="width:100%; padding:10px; margin-top:8px;" type="button">Envoyer un e-mail de test vers mon adresse</button>
       </div>
     </section>
 
@@ -582,11 +613,14 @@
       return `${libelleJour} ${moisFrancais[comp.moisIndex]} ${comp.annee}`;
     };
 
-    const formaterEtiquetteMoisCourt = (chaineDate) => {
+    const formaterEtiquetteGraphique = (chaineDate, afficherJour = false) => {
       const comp = analyserDateComposants(chaineDate);
       if (!comp || comp.moisIndex < 0 || comp.moisIndex > 11) return "";
       const moisCourts = ["Jan", "Fév", "Mar", "Avr", "Mai", "Jun", "Jul", "Aoû", "Sep", "Oct", "Nov", "Déc"];
       const anneeCourte = String(comp.annee).slice(-2);
+      if (afficherJour) {
+        return `${comp.jour} ${moisCourts[comp.moisIndex]}`;
+      }
       return `${moisCourts[comp.moisIndex]} ${anneeCourte}`;
     };
 
@@ -629,11 +663,16 @@
       }
     };
 
+    const obtenirRelevesActifs = () => {
+      return etatApplication.releves.filter(r => (r.etat || "Actif") === "Actif");
+    };
+
     const obtenirDernierReleve = () => {
-      if (etatApplication.releves.length === 0) {
+      const actifs = obtenirRelevesActifs();
+      if (actifs.length === 0) {
         return { date: "2026-12-02", indexElec: 14825.11, indexEau: 238.586 };
       }
-      return etatApplication.releves[etatApplication.releves.length - 1];
+      return actifs[actifs.length - 1];
     };
 
     const mettreAJourVueProprietaire = () => {
@@ -727,7 +766,8 @@
       const hauteur = toile.height;
       ctx.clearRect(0, 0, largeur, hauteur);
 
-      const points = etatApplication.releves.filter((r, idx) => {
+      const actifs = obtenirRelevesActifs();
+      const points = actifs.filter((r, idx) => {
         if (idx === 0 && (Number(r.consoElec) || 0) === 0 && (Number(r.consoEau) || 0) === 0) return false;
         return true;
       });
@@ -735,7 +775,7 @@
       if (points.length === 0) {
         ctx.fillStyle = "#6b7280";
         ctx.font = "13px sans-serif";
-        ctx.fillText("Aucune donnée de consommation disponible.", 24, 40);
+        ctx.fillText("Aucune donnée de consommation active disponible.", 24, 40);
         return;
       }
 
@@ -751,8 +791,11 @@
       const infoTemp = await interrogerMeteoOuMoyenne(points);
       const valeursTemp = infoTemp.temperatures;
 
+      const nbBarres = etatApplication.releves.length - actifs.length;
+      const infoBarres = nbBarres > 0 ? ` • ${nbBarres} ligne(s) barrée(s) exclue(s)` : "";
+
       if (noteMeteo) {
-        noteMeteo.textContent = "Repère températures : " + infoTemp.source + " • Eau tracée sur sa propre échelle (0 à " + Math.max(6, Math.ceil(Math.max(...valeursEau) + 1)) + " m³).";
+        noteMeteo.textContent = "Repère températures : " + infoTemp.source + " • Eau tracée sur sa propre échelle (0 à " + Math.max(6, Math.ceil(Math.max(...valeursEau) + 1)) + " m³)" + infoBarres + ".";
       }
 
       const maxElec = Math.max(250, Math.ceil(Math.max(...valeursElec) * 1.1));
@@ -824,6 +867,15 @@
       ctx.restore();
 
       const pasEtiquette = points.length > 12 ? 2 : 1;
+      const moisVus = {};
+      points.forEach(p => {
+        const c = analyserDateComposants(p.date);
+        if (c) {
+          const cle = `${c.annee}-${c.moisCle}`;
+          moisVus[cle] = (moisVus[cle] || 0) + 1;
+        }
+      });
+
       ctx.font = "10px sans-serif";
       points.forEach((p, i) => {
         const x = obtenirX(i);
@@ -844,9 +896,11 @@
         ctx.fill();
 
         if (i % pasEtiquette === 0 || i === points.length - 1) {
+          const c = analyserDateComposants(p.date);
+          const doublonMois = c ? (moisVus[`${c.annee}-${c.moisCle}`] > 1) : false;
           ctx.fillStyle = "#4b5563";
           ctx.textAlign = "center";
-          ctx.fillText(formaterEtiquetteMoisCourt(p.date), x, hauteur - 14);
+          ctx.fillText(formaterEtiquetteGraphique(p.date, doublonMois), x, hauteur - 14);
         }
       });
     };
@@ -917,6 +971,16 @@
       document.getElementById("panneauEditionLigne").classList.add("cache");
     };
 
+    const formaterSuffixeNotification = (resultat) => {
+      const n = resultat && resultat.notification;
+      if (!n) return "";
+      if (n.erreurMail) return " (Alerte mail : " + n.erreurMail + ")";
+      if (n.envoyeProprio && n.envoyeLocataire) return " (Mails envoyés à toi et Angélique)";
+      if (n.envoyeProprio) return " (Mail d'alerte envoyé à ton adresse)";
+      if (!n.emailProprioConfigure) return " (Aucun mail envoyé : adresse proprio non renseignée dans l'onglet Propriétaire)";
+      return "";
+    };
+
     const enregistrerModificationLigne = async (evenement) => {
       evenement.preventDefault();
       effacerMessage();
@@ -925,7 +989,13 @@
       const indexReleve = etatApplication.releves.findIndex(r => r.identifiant === identifiant);
       if (indexReleve === -1) return;
 
-      const precedent = indexReleve > 0 ? etatApplication.releves[indexReleve - 1] : null;
+      let precedent = null;
+      for (let j = indexReleve - 1; j >= 0; j--) {
+        if ((etatApplication.releves[j].etat || "Actif") === "Actif") {
+          precedent = etatApplication.releves[j];
+          break;
+        }
+      }
       const nouvelIndexElec = parseFloat(document.getElementById("editionIndexElec").value);
       const nouvelIndexEau = parseFloat(document.getElementById("editionIndexEau").value);
       const nouvelleDate = document.getElementById("editionDate").value;
@@ -957,7 +1027,7 @@
         const resultat = await reponse.json();
         if (resultat.statut === "ok") {
           fermerEditionLigne();
-          afficherMessage("Ligne mise à jour.", "succes");
+          afficherMessage("Ligne mise à jour (ancienne ligne barrée)." + formaterSuffixeNotification(resultat), "succes");
           await chargerDepuisServeur();
         } else {
           afficherMessage(resultat.message, "erreur");
@@ -967,8 +1037,10 @@
       }
     };
 
-    const supprimerLigneReleve = async (identifiant, dateLibelle) => {
-      const confirme = window.confirm("Supprimer la ligne du " + dateLibelle + " ? Cette action est définitive.");
+    const supprimerLigneReleve = async (identifiant) => {
+      const releve = etatApplication.releves.find(r => r.identifiant === identifiant);
+      const dateLibelle = releve ? formaterDateFrancaise(releve.date) : identifiant;
+      const confirme = window.confirm("Marquer la ligne du " + dateLibelle + " comme supprimée (elle restera barrée dans l'historique) ?");
       if (!confirme) return;
 
       effacerMessage();
@@ -986,7 +1058,7 @@
           if (document.getElementById("editionIdentifiant").value === identifiant) {
             fermerEditionLigne();
           }
-          afficherMessage("Ligne supprimée.", "succes");
+          afficherMessage("Ligne marquée comme supprimée (barrée)." + formaterSuffixeNotification(resultat), "succes");
           await chargerDepuisServeur();
         } else {
           afficherMessage(resultat.message, "erreur");
@@ -1004,19 +1076,34 @@
       }
       const inverse = [...etatApplication.releves].reverse();
       corps.innerHTML = inverse.map(r => {
+        const etat = r.etat || "Actif";
+        const estActif = etat === "Actif";
+        let classesLigne = "";
+        if (etat === "Modifie") {
+          classesLigne = ' class="ligne-barree ligne-modifiee"';
+        } else if (etat === "Supprime") {
+          classesLigne = ' class="ligne-barree ligne-supprimee"';
+        }
         const dateFr = formaterDateFrancaise(r.date);
+        let badgeEtat = "";
+        if (etat === "Modifie") {
+          badgeEtat = '<br><span class="etiquette-etat etat-modifie">MODIFIÉ</span>';
+        } else if (etat === "Supprime") {
+          badgeEtat = '<br><span class="etiquette-etat etat-supprime">SUPPRIMÉ</span>';
+        }
         const obsHtml = r.observations ? `<br><small style="color:#6b7280;">${r.observations}</small>` : "";
-        return `<tr>
-          <td><strong>${dateFr}</strong>${obsHtml}</td>
+        const actionsHtml = estActif
+          ? `<div class="actions-ligne">
+              <button type="button" class="bouton-secondaire js-btn-modifier" data-id="${r.identifiant}">Modifier</button>
+              <button type="button" class="bouton-danger js-btn-supprimer" data-id="${r.identifiant}">Supprimer</button>
+            </div>`
+          : `<small style="color:#9ca3af;">Barré</small>`;
+        return `<tr${classesLigne}>
+          <td><strong>${dateFr}</strong>${badgeEtat}${obsHtml}</td>
           <td>${formaterNombre(r.consoElec, 2)} kWh<br><small>${formaterNombre(r.montantElec, 2)} €</small></td>
           <td>${formaterNombre(r.consoEau, 3)} m³<br><small>${formaterNombre(r.montantEau, 2)} €</small></td>
           <td><strong>${formaterNombre(r.totalEuros, 2)} €</strong></td>
-          <td>
-            <div class="actions-ligne">
-              <button type="button" class="bouton-secondaire" onclick="ouvrirEditionLigne('${r.identifiant}')">Modifier</button>
-              <button type="button" class="bouton-danger" onclick="supprimerLigneReleve('${r.identifiant}', '${dateFr.replace(/'/g, "\'")}')">Supprimer</button>
-            </div>
-          </td>
+          <td>${actionsHtml}</td>
         </tr>`;
       }).join("");
     };
@@ -1067,7 +1154,10 @@
         });
         const resultat = await reponse.json();
         if (resultat.statut === "ok") {
-          afficherMessage("Relevé enregistré ! Total à payer : " + formaterNombre(resultat.releve.totalEuros, 2) + " €", "succes");
+          afficherMessage(
+            "Relevé enregistré ! Total à payer : " + formaterNombre(resultat.releve.totalEuros, 2) + " €." + formaterSuffixeNotification(resultat),
+            "succes"
+          );
           document.getElementById("formulaireReleve").reset();
           document.getElementById("champDate").value = new Date().toISOString().split("T")[0];
           await chargerDepuisServeur();
@@ -1139,6 +1229,34 @@
       }
     };
 
+    const envoyerEmailTest = async () => {
+      if (!proprietaireDebloque || codePinSaisiActif !== CODE_PIN_PROPRIETAIRE) {
+        afficherMessage("Accès propriétaire verrouillé.", "erreur");
+        verrouillerProprietaire();
+        return;
+      }
+      effacerMessage();
+      try {
+        const reponse = await fetch(URL_API, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "tester_email",
+            codePin: codePinSaisiActif,
+            emailProprio: document.getElementById("champEmailProprio").value.trim()
+          })
+        });
+        const resultat = await reponse.json();
+        if (resultat.statut === "ok") {
+          afficherMessage(resultat.message, "succes");
+        } else {
+          afficherMessage(resultat.message, "erreur");
+        }
+      } catch (erreur) {
+        afficherMessage("Erreur réseau lors de l'envoi du mail de test.", "erreur");
+      }
+    };
+
     const changerOnglet = (ongletActif) => {
       effacerMessage();
       document.getElementById("vueSaisie").classList.toggle("cache", ongletActif !== "saisie");
@@ -1156,6 +1274,28 @@
       }
     };
 
+    // Empêcher la touche Entrée dans les champs input de soumettre les formulaires involontairement
+    document.querySelectorAll("form input").forEach(champ => {
+      champ.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+        }
+      });
+    });
+
+    // Délégation des clics Modifier / Supprimer sur le tableau historique
+    document.getElementById("corpsTableauHistorique").addEventListener("click", (e) => {
+      const btnModif = e.target.closest(".js-btn-modifier");
+      if (btnModif && btnModif.dataset.id) {
+        ouvrirEditionLigne(btnModif.dataset.id);
+        return;
+      }
+      const btnSupp = e.target.closest(".js-btn-supprimer");
+      if (btnSupp && btnSupp.dataset.id) {
+        supprimerLigneReleve(btnSupp.dataset.id);
+      }
+    });
+
     document.getElementById("champDate").value = new Date().toISOString().split("T")[0];
     document.getElementById("btnOngletSaisie").addEventListener("click", () => changerOnglet("saisie"));
     document.getElementById("btnOngletHistorique").addEventListener("click", () => changerOnglet("historique"));
@@ -1168,6 +1308,7 @@
     document.getElementById("formulaireConnexionProprio").addEventListener("submit", debloquerProprietaire);
     document.getElementById("btnVerrouillerProprio").addEventListener("click", verrouillerProprietaire);
     document.getElementById("btnMajTarifs").addEventListener("click", mettreAJourTarifs);
+    document.getElementById("btnTesterEmail").addEventListener("click", envoyerEmailTest);
 
     chargerDepuisServeur();
   </script>
