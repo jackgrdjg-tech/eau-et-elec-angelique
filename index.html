@@ -118,7 +118,6 @@
     }
     .couleur-elec { color: var(--couleur-elec); }
     .couleur-eau { color: var(--couleur-eau); }
-    .couleur-temp { color: var(--couleur-temp); }
 
     .champ {
       margin-bottom: 14px;
@@ -193,9 +192,8 @@
       font-weight: 600;
       white-space: nowrap;
     }
-    .bouton-secondaire:hover {
-      background: #f9fafb;
-    }
+    .bouton-secondaire:hover { background: #f9fafb; }
+
     .bouton-danger {
       padding: 6px 10px;
       border: 1px solid #fecaca;
@@ -207,9 +205,7 @@
       font-weight: 600;
       white-space: nowrap;
     }
-    .bouton-danger:hover {
-      background: #fee2e2;
-    }
+    .bouton-danger:hover { background: #fee2e2; }
 
     .actions-ligne {
       display: flex;
@@ -268,16 +264,6 @@
       font-weight: 600;
       white-space: nowrap;
     }
-    .badge {
-      display: inline-block;
-      padding: 3px 8px;
-      border-radius: 999px;
-      font-size: 0.75rem;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-    .badge-oui { background: var(--couleur-succes-fond); color: var(--couleur-succes); }
-    .badge-non { background: var(--couleur-alerte-fond); color: var(--couleur-alerte); }
 
     .barre-haut-proprio {
       display: flex;
@@ -461,7 +447,7 @@
       <div id="blocVerrouillageProprio">
         <h2>Accès propriétaire verrouillé</h2>
         <p style="font-size:0.9rem; color:var(--couleur-texte-secondaire); margin-top:0;">
-          Saisissez le code PIN propriétaire pour accéder aux réglages et au suivi des paiements.
+          Saisissez le code PIN propriétaire pour accéder aux réglages.
         </p>
         <form id="formulaireConnexionProprio">
           <div class="champ">
@@ -478,7 +464,7 @@
           <button id="btnVerrouillerProprio" class="bouton-secondaire" type="button">Verrouiller</button>
         </div>
 
-        <h3>Modifier les tarifs</h3>
+        <h3>Modifier les tarifs et les notifications e-mail</h3>
         <div class="champ">
           <label for="champTarifElec">Tarif Électricité (€/kWh)</label>
           <input type="number" step="0.0001" id="champTarifElec">
@@ -487,8 +473,15 @@
           <label for="champTarifEau">Tarif Eau (€/m³)</label>
           <input type="number" step="0.01" id="champTarifEau">
         </div>
-        <button id="btnMajTarifs" class="bouton-principal" type="button">Mettre à jour les tarifs</button>
-
+        <div class="champ">
+          <label for="champEmailProprio">Mon adresse e-mail (réception des alertes)</label>
+          <input type="email" id="champEmailProprio" placeholder="Ex : mon-email@gmail.com">
+        </div>
+        <div class="champ">
+          <label for="champEmailLocataire">Adresse e-mail d'Angélique (confirmation de saisie)</label>
+          <input type="email" id="champEmailLocataire" placeholder="Ex : angelique@exemple.fr">
+        </div>
+        <button id="btnMajTarifs" class="bouton-principal" type="button">Enregistrer les paramètres</button>
       </div>
     </section>
 
@@ -520,6 +513,8 @@
       tarifElec: 0.25,
       tarifEau: 4.21,
       nomLocataire: "Angélique",
+      emailProprio: "",
+      emailLocataire: "",
       releves: []
     };
 
@@ -624,6 +619,8 @@
             etatApplication.tarifElec = donnees.tarifElec;
             etatApplication.tarifEau = donnees.tarifEau;
             etatApplication.nomLocataire = donnees.nomLocataire;
+            etatApplication.emailProprio = donnees.emailProprio || "";
+            etatApplication.emailLocataire = donnees.emailLocataire || "";
             etatApplication.releves = donnees.releves;
           }
         }
@@ -867,6 +864,8 @@
       document.getElementById("refTarifEau").textContent = formaterNombre(etatApplication.tarifEau, 2);
       document.getElementById("champTarifElec").value = etatApplication.tarifElec;
       document.getElementById("champTarifEau").value = etatApplication.tarifEau;
+      document.getElementById("champEmailProprio").value = etatApplication.emailProprio || "";
+      document.getElementById("champEmailLocataire").value = etatApplication.emailLocataire || "";
 
       recalculerEstimation();
       afficherHistorique();
@@ -1022,8 +1021,6 @@
       }).join("");
     };
 
-
-
     const chargerDepuisServeur = async () => {
       try {
         const reponse = await fetch(URL_API);
@@ -1032,6 +1029,8 @@
           etatApplication.tarifElec = donnees.parametres.tarifElec;
           etatApplication.tarifEau = donnees.parametres.tarifEau;
           etatApplication.nomLocataire = donnees.parametres.nomLocataire;
+          etatApplication.emailProprio = donnees.parametres.emailProprio || "";
+          etatApplication.emailLocataire = donnees.parametres.emailLocataire || "";
           etatApplication.releves = donnees.releves;
           sauvegarderCacheLocal();
           mettreAJourInterface();
@@ -1109,35 +1108,6 @@
       afficherMessage("Espace propriétaire verrouillé.", "succes");
     };
 
-    const basculerStatutPaiement = async (identifiant, nouveauStatut) => {
-      if (!proprietaireDebloque || codePinSaisiActif !== CODE_PIN_PROPRIETAIRE) {
-        afficherMessage("Accès propriétaire verrouillé.", "erreur");
-        verrouillerProprietaire();
-        return;
-      }
-      try {
-        const reponse = await fetch(URL_API, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({
-            action: "marquer_paye",
-            codePin: codePinSaisiActif,
-            identifiant: identifiant,
-            paye: nouveauStatut
-          })
-        });
-        const resultat = await reponse.json();
-        if (resultat.statut === "ok") {
-          afficherMessage("Statut mis à jour.", "succes");
-          await chargerDepuisServeur();
-        } else {
-          afficherMessage(resultat.message, "erreur");
-        }
-      } catch (erreur) {
-        afficherMessage("Erreur réseau.", "erreur");
-      }
-    };
-
     const mettreAJourTarifs = async () => {
       if (!proprietaireDebloque || codePinSaisiActif !== CODE_PIN_PROPRIETAIRE) {
         afficherMessage("Accès propriétaire verrouillé.", "erreur");
@@ -1152,12 +1122,14 @@
             action: "maj_tarifs",
             codePin: codePinSaisiActif,
             tarifElec: parseFloat(document.getElementById("champTarifElec").value),
-            tarifEau: parseFloat(document.getElementById("champTarifEau").value)
+            tarifEau: parseFloat(document.getElementById("champTarifEau").value),
+            emailProprio: document.getElementById("champEmailProprio").value.trim(),
+            emailLocataire: document.getElementById("champEmailLocataire").value.trim()
           })
         });
         const resultat = await reponse.json();
         if (resultat.statut === "ok") {
-          afficherMessage("Tarifs mis à jour dans Google Sheets.", "succes");
+          afficherMessage("Tarifs et adresses e-mail enregistrés dans Google Sheets.", "succes");
           await chargerDepuisServeur();
         } else {
           afficherMessage(resultat.message, "erreur");
